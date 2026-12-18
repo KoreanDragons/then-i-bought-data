@@ -26,6 +26,7 @@ from datetime import date, datetime, time as dtime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import FinanceDataReader as fdr
 import pandas as pd
 import yfinance as yf
 
@@ -51,6 +52,8 @@ DAILY = {
     "IDX-SP500": "^GSPC",
     "fx": "KRW=X",
 }
+# 야후 일봉은 날이 빠질 때가 있다(2026-12-17 코스피). 이 이름은 FinanceDataReader(네이버) 값을 먼저 쓰고 빈 날만 야후로 채운다
+DAILY_FDR = {"IDX-KOSPI": "KS11"}
 FX_MIN, FX_MAX = 500.0, 3000.0
 # 장이 아직 안 끝난 날의 봉은 종가가 아니라 장중 가격이다. 그 시장 시각으로 이 시각 전이면 오늘 봉을 뺀다
 # (예약 실행이 늦어지거나 손으로 장중에 돌려도 저금통에 장중 가격이 '종가'로 들어가지 않게)
@@ -144,12 +147,23 @@ def build_daily(out: Path) -> bool:
             except Exception as e:  # noqa: BLE001
                 print(f"일별 {name} 실패({attempt + 1}/3): {e!r}", file=sys.stderr)
             time.sleep(3)
-        if df is None or df.empty:
+        close = None
+        if df is not None and not df.empty:
+            close = df["Close"]
+            if isinstance(close, pd.DataFrame):
+                close = close.iloc[:, 0]
+            close.index = pd.to_datetime(close.index).tz_localize(None).normalize()
+        if name in DAILY_FDR:
+            try:
+                start = (pd.Timestamp.today() - pd.DateOffset(years=3)).strftime("%Y-%m-%d")
+                nav = fdr.DataReader(DAILY_FDR[name], start)["Close"]
+                nav.index = pd.to_datetime(nav.index).tz_localize(None).normalize()
+                close = nav if close is None else nav.combine_first(close)
+            except Exception as e:  # noqa: BLE001
+                print(f"일별 {name} 네이버 실패: {e!r}", file=sys.stderr)
+        if close is None or close.empty:
             ok = False
             continue
-        close = df["Close"]
-        if isinstance(close, pd.DataFrame):
-            close = close.iloc[:, 0]
         s = close.dropna()
         s = s[s > 0]
         if name == "fx":

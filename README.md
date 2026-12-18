@@ -4,6 +4,7 @@
 
 - 올리는 곳: `gh-pages` 브랜치의 `data/` (`https://koreandragons.github.io/then-i-bought-data/data/universe.json`)
 - 매일: GitHub Actions(`.github/workflows/update.yml`)가 `data-pipeline/update_data.py` 로 최근 3달만 다시 받아 고친다. 이번 달 값은 가장 최근 거래일 종가다.
+- 저금통용 일별 종가(`daily/`): 코스피는 네이버(FinanceDataReader) 값을 먼저 쓰고 빈 날만 야후로 채운다(야후에 빠지는 날이 있다). 장이 아직 안 끝난 날(서울 16:00, 뉴욕 16:30 전)은 넣지 않는다.
 - 전체 다시 만들기(새로 상장한 종목 넣기): `python data-pipeline/build_data.py --out <폴더>` 를 돌린 뒤 그 폴더를 `gh-pages` 의 `data/` 로 올린다.
 - 파일 형식
   - `universe.json`: `{"asof": "YYYY-MM-DD", "items": [[코드, 이름, 시장(KS/KQ/US), 종류(S/E/I), 별칭], ...]}`
