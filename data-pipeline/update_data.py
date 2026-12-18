@@ -22,8 +22,9 @@ import json
 import subprocess
 import sys
 import time
-from datetime import date
+from datetime import date, datetime, time as dtime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import yfinance as yf
@@ -51,6 +52,21 @@ DAILY = {
     "fx": "KRW=X",
 }
 FX_MIN, FX_MAX = 500.0, 3000.0
+# 장이 아직 안 끝난 날의 봉은 종가가 아니라 장중 가격이다. 그 시장 시각으로 이 시각 전이면 오늘 봉을 뺀다
+# (예약 실행이 늦어지거나 손으로 장중에 돌려도 저금통에 장중 가격이 '종가'로 들어가지 않게)
+DAILY_CLOSE = {
+    "IDX-KOSPI": ("Asia/Seoul", dtime(16, 0)),
+    "IDX-SP500": ("America/New_York", dtime(16, 30)),
+    "fx": ("Asia/Seoul", dtime(16, 0)),
+}
+
+
+def last_closed_day(name: str, now: datetime | None = None) -> date:
+    """이 시장에서 종가가 확정된 가장 늦은 날짜(달력 기준, 휴장일은 따지지 않는다)"""
+    tz, close_at = DAILY_CLOSE[name]
+    local = (now or datetime.now(ZoneInfo("UTC"))).astimezone(ZoneInfo(tz))
+    today = local.date()
+    return today if local.time() >= close_at else date.fromordinal(today.toordinal() - 1)
 INDEX_YAHOO = {id_: yahoo for id_, yahoo, _name, _market in INDEXES}
 
 
@@ -139,6 +155,8 @@ def build_daily(out: Path) -> bool:
         if name == "fx":
             s = s[(s >= FX_MIN) & (s <= FX_MAX)]
         s.index = pd.to_datetime(s.index).date
+        closed = last_closed_day(name)
+        s = s[[d <= closed for d in s.index]]
         s = s[~pd.Index(s.index).duplicated(keep="last")].sort_index().iloc[-DAILY_DAYS:]
         if len(s) < 100:
             ok = False

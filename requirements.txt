@@ -1,3 +1,4 @@
 yfinance
 finance-datareader
 pandas
+tzdata
