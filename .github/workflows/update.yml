@@ -1,0 +1,64 @@
+# 그때 샀다면 데이터(종목 목록·월말 종가·환율·미국 기준금리)의 최근 몇 달을 매일 고쳐 gh-pages 브랜치의 data/ 에 올린다.
+# 앱은 https://koreandragons.github.io/then-i-bought-data/data/ 를 먼저 읽고, 못 읽으면 번들 데이터를 쓴다.
+# 시각은 UTC 다. 한국 시간 = UTC + 9시간. 예약 실행은 수십 분 늦을 수 있어 여러 번 건다(여러 번 돌아도 결과는 같다).
+name: update
+
+on:
+  schedule:
+    - cron: '0 22 * * 0-5' # 07:00 KST 월~토: 간밤 미국 종가
+    - cron: '30 23 * * 0-5' # 08:30 KST: 늦었거나 실패했을 때
+    - cron: '20 8 * * 1-5' # 17:20 KST 월~금: 국내 종가
+  workflow_dispatch:
+    inputs:
+      months:
+        description: '최근 몇 달을 다시 받을지'
+        default: '3'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: 패키지 설치
+        run: pip install -r requirements.txt
+
+      # gh-pages 에는 처음에 손으로 올린 전체 데이터가 있어야 한다(README 의 '처음 한 번')
+      - name: 지난 데이터 받기
+        run: |
+          git fetch --depth=1 origin gh-pages:gh-pages
+          git worktree add site gh-pages
+          test -f site/data/universe.json
+
+      # 실패하면 올리지 않고 끝나므로 앱은 지난 파일을 계속 본다
+      - name: 최근 몇 달 고치기
+        run: python data-pipeline/update_data.py --data site/data --months "${{ github.event.inputs.months || '3' }}"
+
+      - name: 올리기
+        working-directory: site
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          touch .nojekyll
+          git add -A
+          if git diff --cached --quiet; then
+            echo "바뀐 것이 없다"
+          else
+            # 종목 파일이 수천 개라 이력을 쌓지 않고 커밋 하나로 덮어쓴다(저장소가 커지지 않게)
+            tree=$(git write-tree)
+            commit=$(git commit-tree "$tree" -m "data: $(date -u +%Y-%m-%dT%H:%MZ)")
+            git push -f origin "$commit:refs/heads/gh-pages"
+          fi
